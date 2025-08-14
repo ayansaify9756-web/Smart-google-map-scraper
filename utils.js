@@ -35,39 +35,44 @@ const getNextProxy = (proxies) => {
 
 // --- API Request with Retry ---
 const axiosWithRetry = async (config, { retries = 3, backoff = 1000, proxies = [] }) => {
-  let lastError;
-  for (let i = 0; i < retries; i++) {
-    try {
-      const proxy = getNextProxy(proxies);
-      const requestConfig = { ...config };
-      if (proxy) {
+    let lastError;
+
+    // Select a proxy once for all retries of this request
+    const proxy = getNextProxy(proxies);
+    const requestConfig = { ...config };
+
+    if (proxy) {
         try {
             const proxyUrl = new URL(proxy);
             requestConfig.proxy = {
-              protocol: proxyUrl.protocol.replace(':', ''),
-              host: proxyUrl.hostname,
-              port: parseInt(proxyUrl.port, 10),
+                protocol: proxyUrl.protocol.replace(':', ''),
+                host: proxyUrl.hostname,
+                port: parseInt(proxyUrl.port, 10),
             };
             if (proxyUrl.username && proxyUrl.password) {
                 requestConfig.proxy.auth = {
                     username: proxyUrl.username,
-                    password: proxyUrl.password
+                    password: proxyUrl.password,
                 };
             }
         } catch (e) {
-            console.error("Invalid proxy URL:", proxy);
+            console.error(`Invalid proxy URL: "${proxy}". This request will proceed without a proxy.`);
+            // The request will be made without proxy settings if the URL is invalid
         }
-      }
-      const response = await axios(requestConfig);
-      return response;
-    } catch (error) {
-      lastError = error;
-      console.warn(`Request failed (attempt ${i + 1}/${retries}): ${error.message}. Retrying in ${backoff}ms...`);
-      await new Promise(resolve => setTimeout(resolve, backoff));
-      backoff *= 2; // Exponential backoff
     }
-  }
-  throw lastError;
+
+    for (let i = 0; i < retries; i++) {
+        try {
+            const response = await axios(requestConfig);
+            return response;
+        } catch (error) {
+            lastError = error;
+            console.warn(`Request failed (attempt ${i + 1}/${retries}): ${error.message}. Retrying in ${backoff}ms...`);
+            await new Promise(resolve => setTimeout(resolve, backoff));
+            backoff *= 2; // Exponential backoff
+        }
+    }
+    throw lastError;
 };
 
 
